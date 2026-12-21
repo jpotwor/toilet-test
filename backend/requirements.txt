@@ -2,4 +2,5 @@ fastapi==0.168.3
 mangum==0.22.0
 uvicorn==0.58.0
 
-boto3==1.45.5
+SQLAlchemy==2.0.59
+libsql==0.1.11
