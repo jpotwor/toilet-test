@@ -1,0 +1,19 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Resources:
+  HelloFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: backend/
+      Runtime: python3.14
+      Handler: main.handler
+      Architectures: [x86_64]
+      Events:
+        Root:
+          Type: HttpApi
+          Properties:
+            Path: /
+            Method: GET
+Outputs:
+  ApiUrl:
+    Value: !Sub 'https://${ServerlessHttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/'
