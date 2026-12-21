@@ -23,3 +23,6 @@ node_modules/
 dist/
 build/
 coverage/
+
+# AWS SAM
+.aws-sam/
