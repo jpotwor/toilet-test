@@ -38,22 +38,9 @@ make pip
 make install
 ```
 
-Run the backend with
-
-```bash
-make run
-```
-
-The root endpoint returns the JSON stored as `data.json` in S3. For local
-use, set `S3_BUCKET` to the bucket name and configure AWS credentials with
-permission to read and write that object before starting the server. For example, use
-`export S3_BUCKET=your-bucket-name` and an AWS profile in your terminal.
-The VS Code debugger inherits environment variables from VS Code's process.
-
-Open [the root endpoint](http://127.0.0.1:8000/) to read the object, or
-[API documentation](http://127.0.0.1:8000/docs). The endpoint returns HTTP 503
-if the bucket is not configured, the object cannot be read, or its contents are
-not valid JSON. Press Ctrl+C to stop the server.
+Follow the [local environment setup](#local-environment-file) to initialize
+Turso and run the backend. The VS Code debugger inherits environment variables
+from VS Code's process.
 
 Run `make upgrade-pip` to update pip in the virtual environment. Run
 `make install` after changing `backend/requirements.txt`. Dependency versions
@@ -63,8 +50,10 @@ selects the Python executable used when creating a new environment.
 
 See [AWS Lambda deployment](AWS.md) for cloud setup.
 
-To save an utterance, initialize `data.json` with an empty JSON array (`[]`),
-then send a request to the API.
+## API
+
+Send a POST request to save an utterance. The API accepts 1 to 1,000 characters
+and responds with HTTP 201 and the saved utterance.
 
 ```bash
 curl -X POST http://127.0.0.1:8000/utterances \
@@ -72,6 +61,54 @@ curl -X POST http://127.0.0.1:8000/utterances \
   -d '{"utterance":"Hello"}'
 ```
 
-The file will contain `[ {"utterance": "Hello"} ]`. Existing JSON must be a
-list of objects. A different shape returns HTTP 409 and is left unchanged.
-The deployed endpoint is public, so anyone with its URL can add entries.
+Open [the root endpoint](http://127.0.0.1:8000/) to get all rows in ID order, or
+open [the API documentation](http://127.0.0.1:8000/docs). Each row includes its
+ID, UTC creation timestamp, definition ID, utterance and quick reply.
+An empty table returns `[]`. Both endpoints return HTTP 503 if Turso is
+unavailable. The deployed endpoints are public, so anyone with the URL can
+read and add entries.
+
+## Turso database
+
+The SQLAlchemy model in `backend/database.py` defines `user_queries` with an
+auto-incrementing ID, a UTC creation timestamp set by the database, and a
+required utterance of up to 1,000 characters. `definition_id` (an external ID)
+and `quick_reply` are nullable text fields.
+
+Before deploying this change for the first time:
+
+In GitHub, go to **Settings → Secrets and variables → Actions** and add:
+
+| Tab | Name | Value |
+| --- | --- | --- |
+| Variables | `TURSO_DATABASE_URL` | The database URL from Turso, starting with `libsql://` |
+| Secrets | `TURSO_AUTH_TOKEN` | A Turso token scoped to this database with permission to create tables |
+
+The deploy workflow connects to Turso and creates the table if it is missing
+before updating Lambda. SAM passes the token as a masked CloudFormation
+parameter and stores it in Lambda's encrypted environment variables. AWS users
+with permission to view the function's environment variables can read the token.
+To rotate it, update the GitHub secret and run **Deploy backend** again.
+
+### Local environment file
+
+To keep local credentials outside the repository, create a file such as
+`~/.config/toilet-test/.env`. Use shell-compatible assignments:
+
+```bash
+TURSO_DATABASE_URL='libsql://your-database.turso.io'
+TURSO_AUTH_TOKEN='your-database-token'
+```
+
+Pass the file to either command from the repository root:
+
+```bash
+make init-db ENV_FILE="$HOME/.config/toilet-test/.env"
+make run ENV_FILE="$HOME/.config/toilet-test/.env"
+```
+
+`make init-db` sets the file's permissions to `600` before loading it and
+creating the table in the database named in the file. `make run` starts the
+local API and passes the file's settings to it. Make sources this
+file as shell code, so use a file you control. If you already exported the
+variables in your shell, omit `ENV_FILE`.

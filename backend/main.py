@@ -1,78 +1,73 @@
-import json
 import logging
-import os
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import UTC, datetime
 
-import boto3
-from botocore.config import Config
-from botocore.exceptions import BotoCoreError, ClientError
+import libsql
 from fastapi import FastAPI, HTTPException
 from mangum import Mangum
-from pydantic import BaseModel, Field
-from starlette.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy import insert, select
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
+
+from database import UserQuery, get_engine
 
 app = FastAPI()
 logger = logging.getLogger(__name__)
 
 
-@app.get("/")
-def read_json() -> JSONResponse:
-    bucket = os.environ.get("S3_BUCKET")
-    if not bucket:
-        raise HTTPException(status_code=503, detail="S3 bucket is not configured")
-
-    try:
-        client = boto3.client(
-            "s3",
-            config=Config(connect_timeout=2, read_timeout=4, retries={"total_max_attempts": 1}),
-        )
-        response = client.get_object(Bucket=bucket, Key="data.json")
-        with response["Body"] as body:
-            data = json.load(body)
-    except (BotoCoreError, ClientError, OSError, UnicodeDecodeError, json.JSONDecodeError):
-        logger.exception("Could not read the JSON object from S3")
-        raise HTTPException(status_code=503, detail="JSON data is unavailable") from None
-    return JSONResponse(content=data)
-
-
 class UtteranceInput(BaseModel):
-    utterance: str = Field(min_length=1)
+    utterance: str = Field(min_length=1, max_length=1000)
+
+    @field_validator("utterance")
+    @classmethod
+    def validate_utterance(cls, value: str) -> str:
+        if "\x00" in value:
+            raise ValueError("Utterance must not contain null characters")
+        return value
+
+
+class UserQueryResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    ts: datetime
+    definition_id: str | None
+    utterance: str
+    quick_reply: str | None
+
+    @field_validator("ts")
+    @classmethod
+    def set_timestamp_timezone(cls, value: datetime) -> datetime:
+        if value.tzinfo is None:
+            return value.replace(tzinfo=UTC)
+        return value
+
+
+@contextmanager
+def query_session() -> Iterator[Session]:
+    try:
+        with Session(get_engine()) as session:
+            yield session
+    except (SQLAlchemyError, libsql.Error, ValueError):
+        logger.exception("Could not access Turso user queries")
+        raise HTTPException(status_code=503, detail="User queries are unavailable") from None
+
+
+@app.get("/")
+def read_user_queries() -> list[UserQueryResponse]:
+    with query_session() as session:
+        queries = session.scalars(select(UserQuery).order_by(UserQuery.id))
+        return [UserQueryResponse.model_validate(query) for query in queries]
 
 
 @app.post("/utterances", status_code=201)
-def add_utterance(item: UtteranceInput) -> dict[str, str]:
-    bucket = os.environ.get("S3_BUCKET")
-    if not bucket:
-        raise HTTPException(status_code=503, detail="S3 bucket is not configured")
-
-    client = boto3.client(
-        "s3",
-        config=Config(connect_timeout=2, read_timeout=4, retries={"total_max_attempts": 1}),
-    )
-    for _ in range(3):
-        try:
-            response = client.get_object(Bucket=bucket, Key="data.json")
-            with response["Body"] as body:
-                data = json.load(body)
-            if not isinstance(data, list) or not all(isinstance(entry, dict) for entry in data):
-                raise HTTPException(status_code=409, detail="data.json must contain a list of objects")
-            data.append({"utterance": item.utterance})
-            client.put_object(
-                Bucket=bucket,
-                Key="data.json",
-                Body=json.dumps(data, ensure_ascii=False).encode("utf-8"),
-                ContentType="application/json",
-                IfMatch=response["ETag"],
-            )
-            return {"utterance": item.utterance}
-        except ClientError as exc:
-            if exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode") in (409, 412):
-                continue
-            logger.exception("Could not update the JSON object in S3")
-            raise HTTPException(status_code=503, detail="JSON data is unavailable") from None
-        except (BotoCoreError, OSError, UnicodeDecodeError, json.JSONDecodeError):
-            logger.exception("Could not update the JSON object in S3")
-            raise HTTPException(status_code=503, detail="JSON data is unavailable") from None
-    raise HTTPException(status_code=409, detail="Concurrent update, please retry")
+def add_utterance(item: UtteranceInput) -> UtteranceInput:
+    with query_session() as session:
+        session.execute(insert(UserQuery).inline().values(utterance=item.utterance))
+        session.commit()
+    return item
 
 
 handler = Mangum(app, lifespan="off")

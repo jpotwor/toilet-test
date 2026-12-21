@@ -17,8 +17,13 @@ jobs:
   deploy:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    env:
+      TURSO_DATABASE_URL: ${{ vars.TURSO_DATABASE_URL }}
     steps:
       - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
       - uses: aws-actions/setup-sam@v3
       - uses: aws-actions/configure-aws-credentials@v6
         with:
@@ -28,8 +33,20 @@ jobs:
         run: |
           sam validate
           sam build --use-container
+      - name: Create Turso schema
+        env:
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+        run: |
+          : "${TURSO_DATABASE_URL:?Set the TURSO_DATABASE_URL repository variable}"
+          : "${TURSO_AUTH_TOKEN:?Set the TURSO_AUTH_TOKEN repository secret}"
+          python .aws-sam/build/HelloFunction/database.py
       - name: Deploy
+        env:
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
         run: >-
           sam deploy --stack-name hello-fastapi --region eu-central-1
           --resolve-s3 --capabilities CAPABILITY_IAM
           --no-confirm-changeset --no-fail-on-empty-changeset
+          --parameter-overrides
+          "TursoDatabaseUrl=$TURSO_DATABASE_URL"
+          "TursoAuthToken=$TURSO_AUTH_TOKEN"
