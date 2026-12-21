@@ -1,4 +1,4 @@
-# Hello World API
+# JSON API
 
 Install Python 3.14, its virtual environment support, and GNU Make. On Debian
 or Ubuntu, if these packages are available from your configured repositories, run
@@ -44,10 +44,16 @@ Run the backend with
 make run
 ```
 
-The run target also creates the environment and installs the requirements if
-needed. Open [the root endpoint](http://127.0.0.1:8000/) or run
-`curl http://127.0.0.1:8000/` in another terminal. Expect
-`{"message":"Hello World"}`. Press Ctrl+C to stop the server.
+The root endpoint returns the JSON stored as `data.json` in S3. For local
+use, set `S3_BUCKET` to the bucket name and configure AWS credentials with
+permission to read that object before starting the server. For example, use
+`export S3_BUCKET=your-bucket-name` and an AWS profile in your terminal.
+The VS Code debugger inherits environment variables from VS Code's process.
+
+Open [the root endpoint](http://127.0.0.1:8000/) to read the object, or
+[API documentation](http://127.0.0.1:8000/docs). The endpoint returns HTTP 503
+if the bucket is not configured, the object cannot be read, or its contents are
+not valid JSON. Press Ctrl+C to stop the server.
 
 Run `make upgrade-pip` to update pip in the virtual environment. Run
 `make install` after changing `backend/requirements.txt`. Dependency versions

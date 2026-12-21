@@ -1,6 +1,16 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
 Resources:
+  DataBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
   HelloFunction:
     Type: AWS::Serverless::Function
     Properties:
@@ -8,6 +18,14 @@ Resources:
       Runtime: python3.14
       Handler: main.handler
       Architectures: [x86_64]
+      Environment:
+        Variables:
+          S3_BUCKET: !Ref DataBucket
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: s3:GetObject
+              Resource: !Sub '${DataBucket.Arn}/data.json'
       Events:
         Root:
           Type: HttpApi
@@ -27,3 +45,6 @@ Resources:
 Outputs:
   ApiUrl:
     Value: !Sub 'https://${ServerlessHttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/'
+  DataBucketName:
+    Description: Bucket for the API JSON object
+    Value: !Ref DataBucket
