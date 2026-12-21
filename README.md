@@ -46,7 +46,7 @@ make run
 
 The root endpoint returns the JSON stored as `data.json` in S3. For local
 use, set `S3_BUCKET` to the bucket name and configure AWS credentials with
-permission to read that object before starting the server. For example, use
+permission to read and write that object before starting the server. For example, use
 `export S3_BUCKET=your-bucket-name` and an AWS profile in your terminal.
 The VS Code debugger inherits environment variables from VS Code's process.
 
@@ -62,3 +62,16 @@ pins deliberately and run `make install` again. `make PYTHON=python3.14 run`
 selects the Python executable used when creating a new environment.
 
 See [AWS Lambda deployment](AWS.md) for cloud setup.
+
+To save an utterance, initialize `data.json` with an empty JSON array (`[]`),
+then send a request to the API.
+
+```bash
+curl -X POST http://127.0.0.1:8000/utterances \
+  -H 'Content-Type: application/json' \
+  -d '{"utterance":"Hello"}'
+```
+
+The file will contain `[ {"utterance": "Hello"} ]`. Existing JSON must be a
+list of objects. A different shape returns HTTP 409 and is left unchanged.
+The deployed endpoint is public, so anyone with its URL can add entries.

@@ -27,7 +27,7 @@ Resources:
       Policies:
         - Statement:
             - Effect: Allow
-              Action: s3:GetObject
+              Action: [s3:GetObject, s3:PutObject]
               Resource: !Sub '${DataBucket.Arn}/data.json'
       Events:
         Root:
@@ -35,6 +35,11 @@ Resources:
           Properties:
             Path: /
             Method: GET
+        Utterances:
+          Type: HttpApi
+          Properties:
+            Path: /utterances
+            Method: POST
         Docs:
           Type: HttpApi
           Properties:
