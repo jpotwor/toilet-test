@@ -3,6 +3,7 @@ import logging
 import os
 
 import boto3
+from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import FastAPI, HTTPException
 from mangum import Mangum
@@ -19,7 +20,11 @@ def read_json() -> JSONResponse:
         raise HTTPException(status_code=503, detail="S3 bucket is not configured")
 
     try:
-        response = boto3.client("s3").get_object(Bucket=bucket, Key="data.json")
+        client = boto3.client(
+            "s3",
+            config=Config(connect_timeout=2, read_timeout=4, retries={"total_max_attempts": 1}),
+        )
+        response = client.get_object(Bucket=bucket, Key="data.json")
         with response["Body"] as body:
             data = json.load(body)
     except (BotoCoreError, ClientError, OSError, UnicodeDecodeError, json.JSONDecodeError):

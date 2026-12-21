@@ -14,10 +14,13 @@ Resources:
   HelloFunction:
     Type: AWS::Serverless::Function
     Properties:
+      FunctionName: toilet-test
       CodeUri: backend/
       Runtime: python3.14
       Handler: main.handler
       Architectures: [x86_64]
+      MemorySize: 256
+      Timeout: 15
       Environment:
         Variables:
           S3_BUCKET: !Ref DataBucket
