@@ -14,6 +14,16 @@ Resources:
           Properties:
             Path: /
             Method: GET
+        Docs:
+          Type: HttpApi
+          Properties:
+            Path: /docs
+            Method: GET
+        OpenApi:
+          Type: HttpApi
+          Properties:
+            Path: /openapi.json
+            Method: GET
 Outputs:
   ApiUrl:
     Value: !Sub 'https://${ServerlessHttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/'
