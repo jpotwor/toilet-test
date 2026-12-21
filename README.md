@@ -1,0 +1,58 @@
+# Hello World API
+
+Install Python 3.14, its virtual environment support, and GNU Make. On Debian
+or Ubuntu, if these packages are available from your configured repositories, run
+
+```bash
+sudo apt update
+sudo apt install make python3.14 python3.14-venv
+```
+
+## VS Code
+
+Open `toilet-test.code-workspace` in VS Code and install the recommended Python
+extensions when prompted. Select **Run and Debug**, choose **Backend: debug**,
+and press F5. The setup task creates `.venv` and installs the dependencies
+before the debugger starts. Open http://127.0.0.1:8000/ to see the response.
+
+The workspace configures new integrated terminals to activate `.venv`
+automatically. The environment must exist first, so on a fresh checkout run
+**Tasks: Run Task** and choose **Backend: install dependencies**, then open a
+new terminal. If VS Code previously selected another interpreter for this
+workspace, use **Python: Select Interpreter** and choose `.venv/bin/python`,
+then open a new terminal. Reload the VS Code window if activation settings have
+just changed. Verify activation with `which python`.
+
+You can also choose **Backend: run** from **Tasks: Run Task** for a server that
+reloads when code changes. The commands below and the workspace assume a
+Unix-like environment, including Linux, macOS, or WSL.
+
+## Terminal setup
+
+From the repository root, create the virtual environment, install pip in it,
+and install the pinned dependencies with
+
+```bash
+make venv
+make pip
+make install
+```
+
+Run the backend with
+
+```bash
+make run
+```
+
+The run target also creates the environment and installs the requirements if
+needed. Open [the root endpoint](http://127.0.0.1:8000/) or run
+`curl http://127.0.0.1:8000/` in another terminal. Expect
+`{"message":"Hello World"}`. Press Ctrl+C to stop the server.
+
+Run `make upgrade-pip` to update pip in the virtual environment. Run
+`make install` after changing `backend/requirements.txt`. Dependency versions
+are pinned for reproducible direct dependencies. To update them, change the
+pins deliberately and run `make install` again. `make PYTHON=python3.14 run`
+selects the Python executable used when creating a new environment.
+
+See [AWS Lambda deployment](AWS.md) for cloud setup.

@@ -1,0 +1,33 @@
+name: Deploy backend
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-hello-fastapi
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: aws-actions/setup-sam@v3
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: eu-central-1
+      - name: Validate and build
+        run: |
+          sam validate
+          sam build --use-container
+      - name: Deploy
+        run: >-
+          sam deploy --stack-name hello-fastapi --region eu-central-1
+          --resolve-s3 --capabilities CAPABILITY_IAM
+          --no-confirm-changeset --no-fail-on-empty-changeset
