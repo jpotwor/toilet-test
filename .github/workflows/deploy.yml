@@ -33,16 +33,23 @@ jobs:
         run: |
           sam validate
           sam build --use-container
-      - name: Create Turso schema
+      - name: Create missing Turso tables
         env:
           TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+          AUTH_SECRET_KEY: ${{ secrets.AUTH_SECRET_KEY }}
         run: |
           : "${TURSO_DATABASE_URL:?Set the TURSO_DATABASE_URL repository variable}"
           : "${TURSO_AUTH_TOKEN:?Set the TURSO_AUTH_TOKEN repository secret}"
+          : "${AUTH_SECRET_KEY:?Set the AUTH_SECRET_KEY repository secret}"
+          if [ "${#AUTH_SECRET_KEY}" -lt 32 ]; then
+            echo "AUTH_SECRET_KEY must contain at least 32 characters" >&2
+            exit 1
+          fi
           python .aws-sam/build/HelloFunction/database.py
       - name: Deploy
         env:
           TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+          AUTH_SECRET_KEY: ${{ secrets.AUTH_SECRET_KEY }}
         run: >-
           sam deploy --stack-name hello-fastapi --region eu-central-1
           --resolve-s3 --capabilities CAPABILITY_IAM
@@ -50,3 +57,4 @@ jobs:
           --parameter-overrides
           "TursoDatabaseUrl=$TURSO_DATABASE_URL"
           "TursoAuthToken=$TURSO_AUTH_TOKEN"
+          "AuthSecretKey=$AUTH_SECRET_KEY"

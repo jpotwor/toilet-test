@@ -26,3 +26,8 @@ coverage/
 
 # AWS SAM
 .aws-sam/
+AWS.md
+
+#VSCODE
+settings.json
+.vscode
