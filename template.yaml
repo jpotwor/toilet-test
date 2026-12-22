@@ -6,6 +6,10 @@ Parameters:
   TursoAuthToken:
     Type: String
     NoEcho: true
+  AuthSecretKey:
+    Type: String
+    NoEcho: true
+    MinLength: 32
 Resources:
   HelloFunction:
     Type: AWS::Serverless::Function
@@ -21,7 +25,18 @@ Resources:
         Variables:
           TURSO_DATABASE_URL: !Ref TursoDatabaseUrl
           TURSO_AUTH_TOKEN: !Ref TursoAuthToken
+          AUTH_SECRET_KEY: !Ref AuthSecretKey
       Events:
+        AuthToken:
+          Type: HttpApi
+          Properties:
+            Path: /auth/token
+            Method: POST
+        CurrentUser:
+          Type: HttpApi
+          Properties:
+            Path: /users/me
+            Method: GET
         Root:
           Type: HttpApi
           Properties:

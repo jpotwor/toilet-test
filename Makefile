@@ -1,9 +1,10 @@
 PYTHON ?= python3.14
 VENV ?= .venv
 VENV_PYTHON = $(VENV)/bin/python
+ENV_FILE ?= .env
 export ENV_FILE
 
-.PHONY: venv pip install upgrade-pip run init-db
+.PHONY: venv pip install upgrade-pip run init-db db create-user
 
 define load_env
 set -e; if [ -n "$$ENV_FILE" ]; then \
@@ -33,4 +34,10 @@ run: install
 
 init-db: install
 	@$(call load_env,chmod 600 -- "$$env_path";); exec "$(VENV_PYTHON)" backend/database.py
+
+db: install
+	@$(call load_env,chmod 600 -- "$$env_path";); exec "$(VENV_PYTHON)" backend/database.py --reset
+
+create-user: install
+	@$(load_env); exec "$(VENV_PYTHON)" backend/create_user.py
 

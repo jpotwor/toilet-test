@@ -52,21 +52,30 @@ See [AWS Lambda deployment](AWS.md) for cloud setup.
 
 ## API
 
-Send a POST request to save an utterance. The API accepts 1 to 1,000 characters
-and responds with HTTP 201 and the saved utterance.
+Create an account from the repository root with `make create-user`.
+The command prompts for your email and password. Use 10–128 characters,
+including an uppercase letter, a digit, and a non-alphanumeric character
+other than whitespace. The first account receives any existing utterances.
+
+In Insomnia, send `POST /auth/token` with a JSON body containing `email` and
+`password`. Copy the returned `access_token`. For subsequent requests, select
+**Bearer Token** in the **Auth** tab and paste the token. Sign in again after
+the token expires in seven days. Use HTTPS for the deployed API.
+
+Call `GET /users/me` to see your ID and email. Send a POST request to save an
+utterance. The API accepts 1 to 1,000 characters and returns HTTP 201.
 
 ```bash
 curl -X POST http://127.0.0.1:8000/utterances \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"utterance":"Hello"}'
 ```
 
-Open [the root endpoint](http://127.0.0.1:8000/) to get all rows in ID order, or
-open [the API documentation](http://127.0.0.1:8000/docs). Each row includes its
+Send an authenticated `GET /` to get your rows in ID order. Each row includes its
 ID, UTC creation timestamp, definition ID, utterance and quick reply.
-An empty table returns `[]`. Both endpoints return HTTP 503 if Turso is
-unavailable. The deployed endpoints are public, so anyone with the URL can
-read and add entries.
+When you have no utterances, the API returns `[]`. Missing or invalid tokens
+return HTTP 401. Database failures return HTTP 503.
 
 ## Turso database
 
@@ -83,32 +92,44 @@ In GitHub, go to **Settings → Secrets and variables → Actions** and add:
 | --- | --- | --- |
 | Variables | `TURSO_DATABASE_URL` | The database URL from Turso, starting with `libsql://` |
 | Secrets | `TURSO_AUTH_TOKEN` | A Turso token scoped to this database with permission to create tables |
+| Secrets | `AUTH_SECRET_KEY` | A random signing secret of at least 32 bytes |
 
-The deploy workflow connects to Turso and creates the table if it is missing
-before updating Lambda. SAM passes the token as a masked CloudFormation
+Generate the signing secret with `python3 -c 'import secrets; print(secrets.token_hex(32))'`.
+Use separate randomly generated secrets for local and deployed environments.
+The deploy workflow creates missing tables before updating Lambda. It preserves
+existing tables and rows.
+SAM passes the secrets as masked CloudFormation
 parameter and stores it in Lambda's encrypted environment variables. AWS users
 with permission to view the function's environment variables can read the token.
 To rotate it, update the GitHub secret and run **Deploy backend** again.
 
 ### Local environment file
 
-To keep local credentials outside the repository, create a file such as
-`~/.config/toilet-test/.env`. Use shell-compatible assignments:
+Put your local credentials in `.env` next to the Makefile. Git ignores this
+file. Use shell-compatible assignments:
 
 ```bash
 TURSO_DATABASE_URL='libsql://your-database.turso.io'
 TURSO_AUTH_TOKEN='your-database-token'
+AUTH_SECRET_KEY='your-random-signing-secret'
 ```
 
-Pass the file to either command from the repository root:
+Run these commands from the repository root. They load `.env` automatically:
 
 ```bash
-make init-db ENV_FILE="$HOME/.config/toilet-test/.env"
-make run ENV_FILE="$HOME/.config/toilet-test/.env"
+make init-db
+make create-user
+make run
 ```
 
 `make init-db` sets the file's permissions to `600` before loading it and
-creating the table in the database named in the file. `make run` starts the
+creating any missing tables in the database named in the file. `make run` starts the
 local API and passes the file's settings to it. Make sources this
-file as shell code, so use a file you control. If you already exported the
-variables in your shell, omit `ENV_FILE`.
+file as shell code, so use a file you control. To choose another file, pass
+`ENV_FILE=/path/to/.env`. Pass `ENV_FILE=` to use only your exported variables.
+
+To start over, run `make db`. This permanently deletes
+all app users and utterances in the Turso database named by
+`TURSO_DATABASE_URL`, then recreates the app tables. Use your development
+database URL. After rebuilding, run `make create-user` with the same
+environment file and sign in again.
