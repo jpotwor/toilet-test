@@ -10,6 +10,17 @@ Parameters:
     Type: String
     NoEcho: true
     MinLength: 32
+  OpenAIApiKey:
+    Type: String
+    NoEcho: true
+    MinLength: 1
+  OpenAIModel:
+    Type: String
+    Default: gpt-6.2-sol
+  OpenAIMaxConcurrency:
+    Type: Number
+    Default: 4
+    MinValue: 1
 Resources:
   HelloFunction:
     Type: AWS::Serverless::Function
@@ -20,12 +31,20 @@ Resources:
       Handler: main.handler
       Architectures: [x86_64]
       MemorySize: 256
-      Timeout: 15
+      Timeout: 25
       Environment:
         Variables:
           TURSO_DATABASE_URL: !Ref TursoDatabaseUrl
           TURSO_AUTH_TOKEN: !Ref TursoAuthToken
           AUTH_SECRET_KEY: !Ref AuthSecretKey
+          OPENAI_API_KEY: !Ref OpenAIApiKey
+          OPENAI_MODEL: !Ref OpenAIModel
+          QUERY_WORKER_NAME: !Ref QueryWorkerFunction
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: lambda:InvokeFunction
+              Resource: !GetAtt QueryWorkerFunction.Arn
       Events:
         AuthToken:
           Type: HttpApi
@@ -37,15 +56,15 @@ Resources:
           Properties:
             Path: /users/me
             Method: GET
-        Root:
+        ListQueries:
           Type: HttpApi
           Properties:
-            Path: /
+            Path: /queries
             Method: GET
-        Utterances:
+        AddQuery:
           Type: HttpApi
           Properties:
-            Path: /utterances
+            Path: /queries
             Method: POST
         Docs:
           Type: HttpApi
@@ -57,6 +76,26 @@ Resources:
           Properties:
             Path: /openapi.json
             Method: GET
+  QueryWorkerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: backend/
+      Runtime: python3.14
+      Handler: process_query.handler
+      Architectures: [x86_64]
+      MemorySize: 256
+      Timeout: 180
+      EventInvokeConfig:
+        MaximumRetryAttempts: 2
+      Environment:
+        Variables:
+          TURSO_DATABASE_URL: !Ref TursoDatabaseUrl
+          TURSO_AUTH_TOKEN: !Ref TursoAuthToken
+          OPENAI_API_KEY: !Ref OpenAIApiKey
+          OPENAI_MODEL: !Ref OpenAIModel
+          OPENAI_MAX_CONCURRENCY: !Sub '${OpenAIMaxConcurrency}'
 Outputs:
   ApiUrl:
     Value: !Sub 'https://${ServerlessHttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/'
+  QueryWorkerName:
+    Value: !Ref QueryWorkerFunction

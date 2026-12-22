@@ -3,19 +3,15 @@ import sys
 
 import libsql
 from pydantic import TypeAdapter, ValidationError
-from sqlalchemy import func, insert, select, update
+from sqlalchemy import insert, select
 from sqlalchemy.exc import SQLAlchemyError
 
 from auth import Email, password_hash, validate_new_password
-from database import User, UserQuery, get_engine
+from database import User, get_engine
 
 
 def create_user(email: str, hashed_password: str) -> int:
     """Insert an account and return its new ID.
-
-    The first account also receives every unowned utterance in the same
-    transaction. The write lock keeps concurrent calls from both going
-    through the first-account path.
 
     Args:
         email: The validated, normalized email address.
@@ -29,13 +25,8 @@ def create_user(email: str, hashed_password: str) -> int:
         connection.exec_driver_sql("BEGIN IMMEDIATE")
         if connection.scalar(select(User.id).where(User.email == email)) is not None:
             raise ValueError("An account already exists for that email.")
-        first_user = connection.scalar(select(func.count()).select_from(User)) == 0
         connection.execute(insert(User).inline().values(email=email, password_hash=hashed_password))
         user_id = connection.execute(select(User.id).where(User.email == email)).scalar_one()
-        if first_user:
-            connection.execute(
-                update(UserQuery).where(UserQuery.user_id.is_(None)).values(user_id=user_id)
-            )
         return user_id
 
 

@@ -1,13 +1,15 @@
 import hmac
 import logging
+import os
 from collections.abc import Generator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Annotated
+from uuid import UUID, uuid4
 
 import jwt
 import libsql
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -19,7 +21,9 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from auth import LoginInput, TokenResponse, account_binding, dummy_password_hash, issue_token, password_hash, token_identity
-from database import User, UserQuery, get_engine
+from database import Query, QueryProcessingJob, User, get_engine
+from process_query import dispatch_query, process_locally
+from vocabulary_llm import QuickReplyUnavailable, generate_quick_reply
 
 app = FastAPI()
 logger = logging.getLogger(__name__)
@@ -34,30 +38,34 @@ async def handle_validation_error(request: Request, error: RequestValidationErro
     return await request_validation_exception_handler(request, error)
 
 
-class UtteranceInput(BaseModel):
-    """Accept the text for a new utterance. The signed-in account supplies its owner."""
-    utterance: str = Field(min_length=1, max_length=1000)
+class QueryInput(BaseModel):
+    """Accept the text for a new vocabulary query."""
 
-    @field_validator("utterance")
+    model_config = ConfigDict(extra="forbid")
+    text: str = Field(min_length=1, max_length=1000)
+
+    @field_validator("text")
     @classmethod
-    def validate_utterance(cls, value: str) -> str:
-        """Reject null characters before writing utterance text to the database."""
+    def validate_text(cls, value: str) -> str:
+        """Reject null characters before writing query text to the database."""
         if "\x00" in value:
-            raise ValueError("Utterance must not contain null characters")
+            raise ValueError("Query text must not contain null characters")
         return value
 
 
-class UserQueryResponse(BaseModel):
-    """Expose the saved utterance, its timestamp, and its optional response fields."""
+class QueryResponse(BaseModel):
+    """Expose the saved query and any result from vocabulary processing."""
+
     model_config = ConfigDict(from_attributes=True)
 
-    id: int
-    ts: datetime
-    definition_id: str | None
-    utterance: str
+    id: UUID
+    user_id: int
+    term_id: UUID | None
+    text: str
     quick_reply: str | None
+    created_at: datetime
 
-    @field_validator("ts")
+    @field_validator("created_at")
     @classmethod
     def set_timestamp_timezone(cls, value: datetime) -> datetime:
         """Mark timestamps from the database as UTC when they have no timezone."""
@@ -145,21 +153,42 @@ def read_current_user(user: SignedInUser) -> UserResponse:
     return user
 
 
-@app.get("/")
-def read_user_queries(user: SignedInUser) -> list[UserQueryResponse]:
-    """List the signed-in user's utterances in ascending ID order."""
+@app.get("/queries")
+def read_queries(user: SignedInUser) -> list[QueryResponse]:
+    """List the signed-in user's queries, newest first."""
     with query_session() as session:
-        queries = session.scalars(select(UserQuery).where(UserQuery.user_id == user.id).order_by(UserQuery.id))
-        return [UserQueryResponse.model_validate(query) for query in queries]
+        statement = (
+            select(Query)
+            .where(Query.user_id == user.id)
+            .order_by(Query.created_at.desc(), Query.id.desc())
+        )
+        return [QueryResponse.model_validate(query) for query in session.scalars(statement)]
 
 
-@app.post("/utterances", status_code=201)
-def add_utterance(item: UtteranceInput, user: SignedInUser) -> UtteranceInput:
-    """Save an utterance for the signed-in user and return the submitted text."""
+@app.post("/queries", status_code=201)
+def add_query(item: QueryInput, user: SignedInUser, background_tasks: BackgroundTasks) -> QueryResponse:
+    """Return the saved query and quick reply while definition processing runs separately."""
+    try:
+        quick_reply = generate_quick_reply(item.text)
+    except QuickReplyUnavailable as error:
+        logger.warning("Quick reply unavailable: %s", type(error.__cause__ or error).__name__)
+        raise HTTPException(status_code=503, detail="Quick reply is unavailable") from None
+
     with query_session() as session:
-        session.execute(insert(UserQuery).inline().values(utterance=item.utterance, user_id=user.id))
+        query_id = uuid4()
+        session.execute(insert(Query).inline().values(
+            id=query_id, user_id=user.id, text=item.text, quick_reply=quick_reply
+        ))
+        session.execute(insert(QueryProcessingJob).values(query_id=query_id))
+        query = session.scalars(select(Query).where(Query.id == query_id)).one()
+        response = QueryResponse.model_validate(query)
         session.commit()
-    return item
+    worker = os.environ.get("QUERY_WORKER_NAME")
+    if worker:
+        dispatch_query(worker, query_id)
+    else:
+        background_tasks.add_task(process_locally, query_id)
+    return response
 
 
 handler = Mangum(app, lifespan="off")
