@@ -31,16 +31,19 @@ jobs:
           aws-region: eu-central-1
       - name: Validate and build
         run: |
+          cp vocabulary_categories.txt backend/vocabulary_categories.txt
           sam validate
           sam build --use-container
       - name: Create missing Turso tables
         env:
           TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
           AUTH_SECRET_KEY: ${{ secrets.AUTH_SECRET_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: |
           : "${TURSO_DATABASE_URL:?Set the TURSO_DATABASE_URL repository variable}"
           : "${TURSO_AUTH_TOKEN:?Set the TURSO_AUTH_TOKEN repository secret}"
           : "${AUTH_SECRET_KEY:?Set the AUTH_SECRET_KEY repository secret}"
+          : "${OPENAI_API_KEY:?Set the OPENAI_API_KEY repository secret}"
           if [ "${#AUTH_SECRET_KEY}" -lt 32 ]; then
             echo "AUTH_SECRET_KEY must contain at least 32 characters" >&2
             exit 1
@@ -50,6 +53,9 @@ jobs:
         env:
           TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
           AUTH_SECRET_KEY: ${{ secrets.AUTH_SECRET_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
+          OPENAI_MAX_CONCURRENCY: ${{ vars.OPENAI_MAX_CONCURRENCY }}
         run: >-
           sam deploy --stack-name hello-fastapi --region eu-central-1
           --resolve-s3 --capabilities CAPABILITY_IAM
@@ -58,3 +64,6 @@ jobs:
           "TursoDatabaseUrl=$TURSO_DATABASE_URL"
           "TursoAuthToken=$TURSO_AUTH_TOKEN"
           "AuthSecretKey=$AUTH_SECRET_KEY"
+          "OpenAIApiKey=$OPENAI_API_KEY"
+          "OpenAIModel=${OPENAI_MODEL:-gpt-6.2-sol}"
+          "OpenAIMaxConcurrency=${OPENAI_MAX_CONCURRENCY:-4}"

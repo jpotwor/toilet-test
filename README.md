@@ -55,34 +55,70 @@ See [AWS Lambda deployment](AWS.md) for cloud setup.
 Create an account from the repository root with `make create-user`.
 The command prompts for your email and password. Use 10–128 characters,
 including an uppercase letter, a digit, and a non-alphanumeric character
-other than whitespace. The first account receives any existing utterances.
+other than whitespace.
 
 In Insomnia, send `POST /auth/token` with a JSON body containing `email` and
 `password`. Copy the returned `access_token`. For subsequent requests, select
 **Bearer Token** in the **Auth** tab and paste the token. Sign in again after
 the token expires in seven days. Use HTTPS for the deployed API.
 
-Call `GET /users/me` to see your ID and email. Send a POST request to save an
-utterance. The API accepts 1 to 1,000 characters and returns HTTP 201.
+Call `GET /users/me` to see your ID and email. Send a POST request to save a
+vocabulary query. The API accepts 1 to 1,000 characters. It sends the query text
+to OpenAI for a short explanation and simple example, saves the result as
+`quick_reply`, and returns the saved query with HTTP 201. If OpenAI cannot
+generate a reply, the request returns HTTP 503 without saving the query.
 
 ```bash
-curl -X POST http://127.0.0.1:8000/utterances \
+curl -X POST http://127.0.0.1:8000/queries \
   -H "Authorization: Bearer $ACCESS_TOKEN" \
   -H 'Content-Type: application/json' \
-  -d '{"utterance":"Hello"}'
+  -d '{"text":"What does hello mean?"}'
 ```
 
-Send an authenticated `GET /` to get your rows in ID order. Each row includes its
-ID, UTC creation timestamp, definition ID, utterance and quick reply.
-When you have no utterances, the API returns `[]`. Missing or invalid tokens
-return HTTP 401. Database failures return HTTP 503.
+Send an authenticated `GET /queries` to list your queries, newest first. The
+POST response and each row in the GET response include the query ID, user ID,
+text, UTC creation time, and optional term ID and quick reply. Missing or
+invalid tokens return HTTP 401. Database failures return HTTP 503.
+
+## Offline vocabulary definitions
+
+New API queries are processed automatically after the quick reply is saved.
+See [background job setup](BACKGROUND_JOBS.md) for deployment and replay.
+The Make commands below can also process existing records manually.
+
+Run `make add-definitions` from the repository root to process queries that
+do not have a term yet. The command uses the same `.env` and `OPENAI_MODEL`
+as the API. Pass `ENV_FILE=/path/to/.env` to target a different environment.
+Run it manually or use that command in your scheduler.
+
+The job extracts the intended word or phrase, corrects likely typos, and saves
+a definition with two usage examples. It uses one category from
+`vocabulary_categories.txt`. It reuses existing terms with the same spelling
+and meaning. Different senses and synonyms keep separate term IDs. A failed
+query stays pending for the next run. The command prints a summary and exits
+with a nonzero status if any queries failed.
+
+After adding definitions, run `make add-questions` to fill each term up to two
+single-choice and two multiple-choice questions. For each type, the saved
+first question guides the second so it can use a different scenario and
+choices. Each question has four options and an explanation for every option.
+Single-choice questions have exactly one correct option. Multiple-choice
+questions can have zero to four. The command uses the same environment and
+model as `make add-definitions`. Rerunning fills missing questions. Older
+quiz tables are upgraded automatically while preserving questions and attempts.
+
+Both offline commands overlap independent OpenAI requests. Set
+`OPENAI_MAX_CONCURRENCY=4` in `.env` or the worker environment to control the
+limit per run. It defaults to four. Set it to one to process requests
+sequentially.
 
 ## Turso database
 
-The SQLAlchemy model in `backend/database.py` defines `user_queries` with an
-auto-incrementing ID, a UTC creation timestamp set by the database, and a
-required utterance of up to 1,000 characters. `definition_id` (an external ID)
-and `quick_reply` are nullable text fields.
+[db.md](db.md) describes the vocabulary tables for queries, terms, questions,
+and answer attempts. The app keeps the existing integer account IDs. Run
+`make init-db` after updating to create the new tables in your configured
+database. Existing accounts and the old `user_queries` table are preserved.
+Legacy utterances are not imported into `GET /queries`.
 
 Before deploying this change for the first time:
 
@@ -93,6 +129,8 @@ In GitHub, go to **Settings → Secrets and variables → Actions** and add:
 | Variables | `TURSO_DATABASE_URL` | The database URL from Turso, starting with `libsql://` |
 | Secrets | `TURSO_AUTH_TOKEN` | A Turso token scoped to this database with permission to create tables |
 | Secrets | `AUTH_SECRET_KEY` | A random signing secret of at least 32 bytes |
+| Secrets | `OPENAI_API_KEY` | The OpenAI API key used to generate quick replies |
+| Variables | `OPENAI_MODEL` | Optional model override. Defaults to `gpt-6.2-sol` |
 
 Generate the signing secret with `python3 -c 'import secrets; print(secrets.token_hex(32))'`.
 Use separate randomly generated secrets for local and deployed environments.
@@ -112,6 +150,8 @@ file. Use shell-compatible assignments:
 TURSO_DATABASE_URL='libsql://your-database.turso.io'
 TURSO_AUTH_TOKEN='your-database-token'
 AUTH_SECRET_KEY='your-random-signing-secret'
+OPENAI_API_KEY='your-openai-api-key'
+# OPENAI_MODEL='gpt-6.2-sol'
 ```
 
 Run these commands from the repository root. They load `.env` automatically:
@@ -128,8 +168,6 @@ local API and passes the file's settings to it. Make sources this
 file as shell code, so use a file you control. To choose another file, pass
 `ENV_FILE=/path/to/.env`. Pass `ENV_FILE=` to use only your exported variables.
 
-To start over, run `make db`. This permanently deletes
-all app users and utterances in the Turso database named by
-`TURSO_DATABASE_URL`, then recreates the app tables. Use your development
-database URL. After rebuilding, run `make create-user` with the same
-environment file and sign in again.
+To start over, run `make db` against your development database. It permanently
+clears the four vocabulary tables and recreates them. Accounts and the legacy
+`user_queries` table are preserved.

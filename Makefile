@@ -4,7 +4,7 @@ VENV_PYTHON = $(VENV)/bin/python
 ENV_FILE ?= .env
 export ENV_FILE
 
-.PHONY: venv pip install upgrade-pip run init-db db create-user
+.PHONY: venv pip install upgrade-pip run init-db db create-user add-definitions add-questions
 
 define load_env
 set -e; if [ -n "$$ENV_FILE" ]; then \
@@ -40,4 +40,10 @@ db: install
 
 create-user: install
 	@$(load_env); exec "$(VENV_PYTHON)" backend/create_user.py
+
+add-definitions: install
+	@$(load_env); exec "$(VENV_PYTHON)" backend/add_definitions.py
+
+add-questions: install
+	@$(load_env); exec "$(VENV_PYTHON)" backend/add_questions.py
 
